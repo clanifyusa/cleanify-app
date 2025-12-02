@@ -1,0 +1,289 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+
+type Frequency = 'OneTime' | 'Weekly' | 'BiWeekly' | 'Monthly';
+type TimeWindow = 'Morning' | 'Midday' | 'Afternoon' | 'Evening';
+
+interface JobsResponse {
+  message?: string;
+  count?: number;
+}
+
+const frequencyLabel = (f: Frequency) => {
+  if (f === 'OneTime') return 'One-time';
+  if (f === 'BiWeekly') return 'Every 2 weeks';
+  return f;
+};
+
+const OwnerCreateJobsFromQuotePage: React.FC = () => {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const quoteIdParam = searchParams.get('quoteId') || '';
+  const clientName = searchParams.get('clientName') || '';
+  const propertyLabel = searchParams.get('propertyLabel') || '';
+  const frequency = (searchParams.get('frequency') as Frequency) || 'OneTime';
+  const serviceType = searchParams.get('serviceType') || 'Standard';
+  const totalCentsParam = searchParams.get('totalCents') || '0';
+
+  const totalCents = Number(totalCentsParam) || 0;
+
+  const [startDateISO, setStartDateISO] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+
+  const [months, setMonths] = useState(6);
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>('Morning');
+
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<JobsResponse | null>(null);
+
+  const approxCount = useMemo(() => {
+    if (!months || months < 1) return 0;
+    if (frequency === 'OneTime') return 1;
+    if (frequency === 'Weekly') return months * 4;
+    if (frequency === 'BiWeekly') return months * 2;
+    if (frequency === 'Monthly') return months;
+    return 0;
+  }, [months, frequency]);
+
+  const handleCreate = async () => {
+    setError(null);
+    setResult(null);
+
+    const quoteIdNum = Number(quoteIdParam) || 0;
+    if (!quoteIdNum) {
+      setError('Missing quote id.');
+      return;
+    }
+
+    if (!startDateISO) {
+      setError('Select a start date.');
+      return;
+    }
+
+    if (!months || months < 1) {
+      setError('Months must be at least 1.');
+      return;
+    }
+
+    if (!totalCents || totalCents <= 0) {
+      setError('Quote total is missing.');
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const payload = {
+        quoteId: quoteIdNum,
+        clientName: clientName || null,
+        propertyLabel: propertyLabel || null,
+        frequency,
+        serviceType,
+        totalCents,
+        startDateISO,
+        months,
+        timeWindow,
+      };
+
+      const res = await fetch('/api/jobs/from-quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(
+          data?.error || 'Failed to create jobs from quote.',
+        );
+      }
+
+      const data = (await res.json()) as JobsResponse;
+      setResult(data);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to create jobs from quote.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const formattedTotal = useMemo(() => {
+    if (!totalCents) return '-';
+    const dollars = totalCents / 100;
+    return dollars.toLocaleString(undefined, {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 2,
+    });
+  }, [totalCents]);
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-900 text-slate-50 px-4 py-6">
+      <div className="w-full max-w-md rounded-[32px] border border-slate-800 bg-slate-950/90 shadow-[0_20px_60px_rgba(0,0,0,0.85)] relative overflow-hidden">
+        {/* phone bezel */}
+        <div className="flex justify-center pt-3">
+          <div className="h-1 w-24 rounded-full bg-slate-700" />
+        </div>
+
+        <div className="px-5 pt-3 pb-6 max-h-[640px] overflow-y-auto">
+          {/* header */}
+          <header className="mb-4 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              className="inline-flex items-center rounded-full border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-[11px] text-slate-200 hover:bg-slate-900/80 transition"
+            >
+              <span className="mr-1 text-[13px]">←</span>
+              Back
+            </button>
+            <div className="text-right">
+              <div className="text-[11px] text-slate-400">
+                Create jobs from quote
+              </div>
+              <div className="text-[12px] font-semibold text-slate-100">
+                #{quoteIdParam || '–'}
+              </div>
+            </div>
+          </header>
+
+          {/* summary */}
+          <section className="mb-3 rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900/90 via-slate-900/80 to-slate-950 px-3 py-3 text-[11px]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1">
+                <div className="text-[12px] font-semibold text-slate-50">
+                  {clientName || 'Unknown client'}
+                </div>
+                {propertyLabel && (
+                  <div className="mt-0.5 text-[11px] text-slate-300">
+                    {propertyLabel}
+                  </div>
+                )}
+                <div className="mt-1 text-[11px] text-slate-400">
+                  {serviceType} • {frequencyLabel(frequency)}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] text-slate-400">Quote total</div>
+                <div className="text-[13px] font-semibold text-emerald-300">
+                  {formattedTotal}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {error && (
+            <div className="mb-3 rounded-2xl border border-red-500/70 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
+              {error}
+            </div>
+          )}
+
+          {result && (
+            <div className="mb-3 rounded-2xl border border-emerald-500/70 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100">
+              {result.message ||
+                `Created ${result.count ?? 0} jobs from this quote.`}
+            </div>
+          )}
+
+          {/* config */}
+          <section className="mb-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-3 py-3 text-[11px]">
+            <h2 className="mb-2 text-[12px] font-semibold text-slate-100">
+              Recurring pattern
+            </h2>
+
+            <div className="space-y-2">
+              <div>
+                <label className="text-[11px] text-slate-400">
+                  Start date
+                </label>
+                <input
+                  type="date"
+                  value={startDateISO}
+                  onChange={(e) => setStartDateISO(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-50 focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] text-slate-400">
+                    Months
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={months}
+                    onChange={(e) =>
+                      setMonths(
+                        Number(e.target.value) > 0
+                          ? Number(e.target.value)
+                          : 1,
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-50 focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">
+                    Time of day
+                  </label>
+                  <div className="mt-1 grid grid-cols-2 gap-1">
+                    {(
+                      ['Morning', 'Midday', 'Afternoon', 'Evening'] as TimeWindow[]
+                    ).map((tw) => (
+                      <button
+                        key={tw}
+                        type="button"
+                        onClick={() => setTimeWindow(tw)}
+                        className={`rounded-xl border px-2 py-1.5 text-[10px] font-medium transition ${
+                          timeWindow === tw
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                            : 'border-slate-700 bg-slate-950/70 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {tw}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-1 rounded-xl bg-slate-950/70 border border-slate-800 px-3 py-2 text-[10px] text-slate-400">
+                Estimated jobs to create:{' '}
+                <span className="font-semibold text-slate-200">
+                  {approxCount}
+                </span>{' '}
+                ({frequencyLabel(frequency)} for {months} month
+                {months === 1 ? '' : 's'}).
+              </div>
+            </div>
+          </section>
+
+          <button
+            type="button"
+            onClick={handleCreate}
+            disabled={creating}
+            className="w-full rounded-2xl bg-emerald-500 px-4 py-3 text-[13px] font-semibold text-slate-950 shadow-lg shadow-emerald-500/30 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed transition"
+          >
+            {creating ? 'Creating jobs...' : 'Create recurring jobs'}
+          </button>
+
+          <p className="mt-3 text-[10px] text-slate-500 text-center">
+            Later we can connect these jobs to Cleaner Today and the full
+            route optimizer. For now, this gives you a series of scheduled
+            cleanings based on this quote.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default OwnerCreateJobsFromQuotePage;
